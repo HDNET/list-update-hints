@@ -5,7 +5,7 @@
  * forced via `--pm=npm|yarn|pnpm`) and enriches outdated packages with
  * information possibly documented in the package.json.md file. To get the
  * information grepped from the package.json.md file, an entry must match the
- * RegExp `REGEXP_PACKAGE_ENTRY_TPL` (have a lokk in README.md for examples).
+ * RegExp `REGEXP_ENTRY` (have a look in README.md for examples).
  */
 
 import fs from 'node:fs'
@@ -21,8 +21,8 @@ const COMMANDS = {
   pnpm: 'pnpm outdated --format json'
 }
 const FILE_PACKAGE_JSON_MD = './package.json.md'
-// an entry may list several packages: - `a`, `b` DEPENDENT reason
-const REGEXP_PACKAGE_ENTRY_TPL = `Update Hints[\\s\\S]*[*-] (?:\`[^\`]+\`, )*\`{PACKAGE_NAME}(@.*?)?\`(?:, \`[^\`]+\`)* ((?:(?!@http).)+)?(@http.*)?\n`
+// "- `<package>[@version]` <hint> [@<issue-url>]", only entries below the title `Update Hints` are used
+const REGEXP_ENTRY = /^[*-] `([^`@]+|@[^`@]+)(?:@[^`]*)?` (.*?)\s*(@http\S*)?$/
 
 const detectPackageManager = () => {
   const arg = process.argv.find((a) => a.startsWith('--pm='))
@@ -61,14 +61,16 @@ const readPackageJsonMd = () => {
 }
 
 const addHintsFromPackageJsonMd = (outdated) => {
-  const mdContents = readPackageJsonMd()
+  const entries = {}
+  readPackageJsonMd().split('Update Hints')[1]?.split('\n').forEach((line) => {
+    const [, name, hint, issue] = line.match(REGEXP_ENTRY) ?? []
+    if (name) entries[name] = { hint, issue }
+  })
 
-  Object.entries(outdated).forEach(([outdatedName, outdatedVersions]) => {
-    const versionHints = mdContents.match(new RegExp(REGEXP_PACKAGE_ENTRY_TPL.replace('{PACKAGE_NAME}', outdatedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))))
-    const hint = versionHints && versionHints.length > 2 && versionHints[2] ? versionHints[2] : ''
-    const issue = versionHints && versionHints.length > 3 && versionHints[3] ? versionHints[3] : ''
-    outdated[outdatedName].hint = hint.length > 60 ? `${hint.substring(0, 55)}[...]` : hint
-    outdated[outdatedName].issue = issue?.length ? issue.match(/([^\/]+)\/?$/)[0] : issue
+  Object.keys(outdated).forEach((name) => {
+    const { hint = '', issue = '' } = entries[name] ?? {}
+    outdated[name].hint = hint.length > 60 ? `${hint.substring(0, 55)}[...]` : hint
+    outdated[name].issue = issue.match(/[^/]+\/?$/)?.[0] ?? ''
   })
 
   return outdated

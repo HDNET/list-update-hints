@@ -16,8 +16,6 @@ The entries must appear after a title `Update Hints` and follow the syntax:
 - `<package>` some info about the update of the package @https://some-ticket-system/MYTICKET-1234
 ```
 
-An entry can also cover several packages: ``- `<package-a>`, `<package-b>` some info``.
-
 If you then run `hdnet-list-update-hints`, the script will list available updates using `npm outdated`,
 `yarn outdated` or `pnpm outdated` and join the information hints you provided within a simple table.
 The package manager is detected by the lockfile (`pnpm-lock.yaml`, `yarn.lock`, otherwise npm).

@@ -1,6 +1,6 @@
 # HDNET list-update-hints
 
-This npm package lists custom update hints to updatable npm packages in your repo.
+This package lists custom update hints to updatable packages (npm, yarn classic or pnpm) in your repo.
 In a custom `package.json.md` file you can define some information about updatable
 dependencies. You can use it for i.e.
 
@@ -16,8 +16,12 @@ The entries must appear after a title `Update Hints` and follow the syntax:
 - `<package>` some info about the update of the package @https://some-ticket-system/MYTICKET-1234
 ```
 
-If you then run `hdnet-list-update-hints`, the script will list available updates using `npm outdated`
-and join the in information hints you provided within a simple table.
+An entry can also cover several packages: ``- `<package-a>`, `<package-b>` some info``.
+
+If you then run `hdnet-list-update-hints`, the script will list available updates using `npm outdated`,
+`yarn outdated` or `pnpm outdated` and join the information hints you provided within a simple table.
+The package manager is detected by the lockfile (`pnpm-lock.yaml`, `yarn.lock`, otherwise npm).
+Yarn berry (v2+) is not supported, as it has no `outdated` command.
 
 
 ## Getting started
@@ -42,6 +46,9 @@ $ hdnet-list-update-hints
 
 # use option --without-hints to display updatable packages only
 $ hdnet-list-update-hints --without-hints
+
+# force a package manager (npm, yarn or pnpm) instead of lockfile detection
+$ hdnet-list-update-hints --pm=yarn
 ```
 
 

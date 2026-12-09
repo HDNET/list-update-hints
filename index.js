@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 /**
- * This script executes `npm outdated` and enriches outdated packages with
+ * This script executes `npm outdated` (or `yarn outdated` / `pnpm outdated`, detected by lockfile or
+ * forced via `--pm=npm|yarn|pnpm`) and enriches outdated packages with
  * information possibly documented in the package.json.md file. To get the
  * information grepped from the package.json.md file, an entry must match the
  * RegExp `REGEXP_PACKAGE_ENTRY_TPL` (have a lokk in README.md for examples).
@@ -14,9 +15,31 @@ const DEFAULT_PACKAGE_JSON_MD_CONTENT = `# [package.json](https://docs.npmjs.com
 
 ## Update Hints
 `
-const CMD_NPM_OUTDATED = 'npm outdated --json'
+const COMMANDS = {
+  npm: 'npm outdated --json',
+  yarn: 'yarn outdated --json', // yarn classic (v1) only, yarn berry has no `outdated`
+  pnpm: 'pnpm outdated --format json'
+}
 const FILE_PACKAGE_JSON_MD = './package.json.md'
-const REGEXP_PACKAGE_ENTRY_TPL = `Update Hints[\\s\\S]*[*-] \`{PACKAGE_NAME}(@.*)?\` ((?:(?!@http).)+)?(@http.*)?\n`
+// an entry may list several packages: - `a`, `b` DEPENDENT reason
+const REGEXP_PACKAGE_ENTRY_TPL = `Update Hints[\\s\\S]*[*-] (?:\`[^\`]+\`, )*\`{PACKAGE_NAME}(@.*?)?\`(?:, \`[^\`]+\`)* ((?:(?!@http).)+)?(@http.*)?\n`
+
+const detectPackageManager = () => {
+  const arg = process.argv.find((a) => a.startsWith('--pm='))
+  if (arg) return arg.slice(5)
+  if (fs.existsSync('pnpm-lock.yaml')) return 'pnpm'
+  if (fs.existsSync('yarn.lock')) return 'yarn'
+  return 'npm'
+}
+
+// normalizes the output of all package managers to { name: { current, wanted, latest } }
+const parseOutdated = (pm, stdout) => {
+  if (pm !== 'yarn') return JSON.parse(stdout)
+  const table = stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.type === 'table')
+  return Object.fromEntries(
+    (table?.data.body ?? []).map(([name, current, wanted, latest]) => [name, { current, wanted, latest }])
+  )
+}
 
 const readPackageJsonMd = () => {
   try {
@@ -41,7 +64,7 @@ const addHintsFromPackageJsonMd = (outdated) => {
   const mdContents = readPackageJsonMd()
 
   Object.entries(outdated).forEach(([outdatedName, outdatedVersions]) => {
-    const versionHints = mdContents.match(new RegExp(REGEXP_PACKAGE_ENTRY_TPL.replace('{PACKAGE_NAME}', outdatedName)))
+    const versionHints = mdContents.match(new RegExp(REGEXP_PACKAGE_ENTRY_TPL.replace('{PACKAGE_NAME}', outdatedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))))
     const hint = versionHints && versionHints.length > 2 && versionHints[2] ? versionHints[2] : ''
     const issue = versionHints && versionHints.length > 3 && versionHints[3] ? versionHints[3] : ''
     outdated[outdatedName].hint = hint.length > 60 ? `${hint.substring(0, 55)}[...]` : hint
@@ -64,11 +87,18 @@ const show = (all, withoutHints = false) => {
   console.table(output, ['current', 'wanted', 'latest', 'hint', 'issue'])
 }
 
-exec(CMD_NPM_OUTDATED, (error, stdout, stderr) => {
-  if (stdout) {
-    const result = addHintsFromPackageJsonMd(JSON.parse(stdout))
-    show(result, process.argv.length > 2 && process.argv[2] === '--without-hints')
-  } else {
+const packageManager = detectPackageManager()
+if (!COMMANDS[packageManager]) {
+  console.error(`error: unknown package manager "${packageManager}", use one of ${Object.keys(COMMANDS).join(', ')}`)
+  process.exit(1)
+}
+
+// outdated packages make npm, yarn and pnpm exit with 1, so only stdout is relevant
+exec(COMMANDS[packageManager], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+  if (stdout.trim()) {
+    const result = addHintsFromPackageJsonMd(parseOutdated(packageManager, stdout))
+    show(result, process.argv.includes('--without-hints'))
+  } else if (error) {
     console.error(`error: ${error?.message}`)
     console.error(`stderr: ${stderr}`)
     process.exit()
